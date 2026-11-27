@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global Colour</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/h3-js@4.1.0/dist/h3-js.umd.js"></script>
+<script src="https://unpkg.com/deck.gl@9.0.38/dist.min.js"></script>
+<style>
+  :root { --bg: #111315; --panel: #1b1e21; --line: #2c3035; --text: #e8eaec; --muted: #9aa1a8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow: hidden; }
+  #panes { position: absolute; inset: 0; display: flex; }
+  .pane { position: relative; flex: 1; min-width: 0; }
+  .pane + .pane { border-left: 2px solid var(--line); }
+  .pane .mapc, .pane .spacec { position: absolute; inset: 0; }
+  .pane .spacec { background: #1a1c1f; }
+  .pane .tag { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 4;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+    padding: 3px 12px; font-size: 12px; pointer-events: none; }
+  .panel { position: absolute; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 12px 14px; z-index: 5; }
+  #controls { top: 12px; left: 12px; width: 256px; max-height: calc(100% - 60px); overflow-y: auto; }
+  #controls h1 { font-size: 15px; margin: 0 0 2px; }
+  #controls .sub { color: var(--muted); font-size: 12px; }
+  .group { margin-top: 10px; }
+  .group > span { display: block; color: var(--muted); font-size: 11px;
+    text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { flex: 1; background: none; color: var(--muted); border: 0; padding: 6px 4px;
+    font: inherit; font-size: 12px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: #2f353b; color: var(--text); }
+  .slider { display: grid; grid-template-columns: 50px 1fr 34px; align-items: center; gap: 6px;
+    font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .slider input { width: 100%; accent-color: #8ab4f8; }
+  .slider output { text-align: right; font-variant-numeric: tabular-nums; }
+  #reset { margin-top: 6px; width: 100%; background: none; color: var(--muted); font: inherit;
+    font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 5px; cursor: pointer; }
+  #detail { top: 12px; right: 12px; width: 280px; display: none;
+    max-height: calc(100% - 60px); overflow-y: auto; }
+  #detail h2 { font-size: 13px; margin: 0 0 8px; font-weight: 600; }
+  #detail .close { position: absolute; top: 6px; right: 10px; cursor: pointer; color: var(--muted); }
+  .src { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .src:first-of-type { border-top: 0; padding-top: 0; }
+  .avg { display: flex; align-items: center; gap: 10px; }
+  .avg .chip { width: 46px; height: 46px; border-radius: 6px; border: 1px solid var(--line); flex: none; }
+  .avg small { color: var(--muted); font-size: 12px; }
+  .bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden;
+    border: 1px solid var(--line); margin: 8px 0 4px; }
+  .bar div { min-width: 3px; }
+  .hexes { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; color: var(--muted);
+    font-family: ui-monospace, Menlo, monospace; }
+  .hexes i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; }
+  #detail a { color: #8ab4f8; text-decoration: none; font-size: 12px; margin-right: 8px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  #credit { bottom: 8px; left: 12px; padding: 4px 8px; font-size: 11px; color: var(--muted); }
+  #credit a { color: var(--muted); }
+  @media (max-width: 640px) { #controls { width: calc(100% - 24px); max-height: 45%; }
+    #detail { top: auto; bottom: 40px; width: calc(100% - 24px); max-height: 40%; }
+    #panes { flex-direction: column; } .pane + .pane { border-left: 0; border-top: 2px solid var(--line); } }
+</style>
+</head>
+<body>
+<div id="panes">
+  <div class="pane" id="paneL"><div class="mapc"></div><div class="spacec"></div><div class="tag"></div></div>
+  <div class="pane" id="paneR"><div class="mapc"></div><div class="spacec"></div><div class="tag"></div></div>
+</div>
+
+<div id="controls" class="panel">
+  <h1>Global Colour</h1>
+  <div class="sub" id="subtitle">Loading…</div>
+  <div class="group"><span>View</span>
+    <div class="seg" id="view">
+      <button data-v="map" class="on">3D map</button>
+      <button data-v="space">Colour space</button>
+    </div>
+  </div>
+  <div class="group"><span>Seen from</span>
+    <div class="seg" id="source">
+      <button data-v="street" class="on">Street</button>
+      <button data-v="sat">Satellite</button>
+      <button data-v="both">Side by side</button>
+    </div>
+  </div>
+  <div class="group"><span>Colour shown</span>
+    <div class="seg" id="mode">
+      <button data-v="average" class="on">Average</button>
+      <button data-v="character">Character</button>
+    </div>
+  </div>
+  <div class="group" id="heightGroup"><span>Height shows</span>
+    <div class="seg" id="height">
+      <button data-v="chroma" class="on">Colourfulness</button>
+      <button data-v="diff">Difference</button>
+      <button data-v="flat">Flat</button>
+    </div>
+  </div>
+  <div class="group"><span>Dragging the view</span>
+    <div class="seg" id="drag">
+      <button data-v="pan" class="on">Moves</button>
+      <button data-v="rotate">Tilts and rotates</button>
+    </div>
+    <label class="slider">Tilt <input type="range" id="tilt" min="0" max="60" step="1"><output id="tiltOut"></output></label>
+    <label class="slider">Rotate <input type="range" id="rot" min="-180" max="180" step="1"><output id="rotOut"></output></label>
+    <button id="reset">Reset view</button>
+  </div>
+  <div class="note" id="excluded"></div>
+</div>
+
+<div id="detail" class="panel"></div>
+<div id="credit" class="panel"></div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const state = {
+  view: params.get('view') || 'map',        // map | space
+  source: params.get('source') || 'street', // street | sat | both
+  mode: params.get('mode') || 'average',    // average | character
+  height: params.get('height') || 'chroma', // chroma | diff | flat
+  drag: { map: params.get('drag') || 'pan', space: 'rotate' },  // per view: pan | rotate
+  data: null, selected: null,
+};
+window.state = state;
+const NAMES = { street: 'Street level', sat: 'Satellite' };
+const SPACE_HOME = { target: [0, 0, 0], zoom: 0.9, rotationX: 20, rotationOrbit: 30 };
+let MAP_HOME;
+const vs = { map: null, space: { ...SPACE_HOME } };   // shared by both panes
+window.vs = vs;
+
+const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+// "Character" = the most saturated of a cell's main palette colours.
+const character = s => {
+  const main = s.palette.filter(p => p.weight >= 0.1);
+  return (main.length ? main : s.palette)
+    .reduce((a, b) => Math.hypot(b.lab[1], b.lab[2]) > Math.hypot(a.lab[1], a.lab[2]) ? b : a);
+};
+const colourOf = s => state.mode === 'average' ? s.average : character(s).hex;
+const labOf = s => state.mode === 'average' ? s.lab : character(s).lab;
+
+const panes = ['L', 'R'].map(k => {
+  const el = document.getElementById('pane' + k);
+  return { el, mapEl: el.querySelector('.mapc'), spaceEl: el.querySelector('.spacec'),
+           tag: el.querySelector('.tag'), mapDeck: null, spaceDeck: null, source: null };
+});
+
+function mapLayers(src) {
+  const cells = state.data.cells.filter(c => c[src]);
+  const elevation = c => state.height === 'diff' ? (c.diff || 0) : c[src].chroma;
+  return [new deck.H3HexagonLayer({
+    id: 'cells-' + src, data: cells, getHexagon: c => c.h3,
+    getFillColor: c => hexToRgb(colourOf(c[src])),
+    extruded: state.height !== 'flat',
+    getElevation: elevation, elevationScale: state.height === 'diff' ? 5000 : 12000,
+    getLineColor: c => c === state.selected ? [255, 255, 255] : [0, 0, 0, 0],
+    lineWidthMinPixels: 2, stroked: true,
+    pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 60],
+    material: { ambient: 0.9, diffuse: 0.2, shininess: 0 },
+    updateTriggers: { getFillColor: state.mode, getElevation: state.height,
+                      getLineColor: state.selected && state.selected.h3 },
+    onClick: info => select(info.object),
+  })];
+}
+
+function spaceLayers(src) {
+  // Each cell is a point at its colour: green-red and blue-yellow across
+  // the floor, lightness up.
+  const S = 1500, A = 130, Z = 420;
+  const pos = c => { const l = labOf(c[src]); return [l[1] * S, l[2] * S, (l[0] - 0.5) * Z]; };
+  const C = deck.COORDINATE_SYSTEM.CARTESIAN;
+  return [
+    new deck.LineLayer({ id: 'axes', coordinateSystem: C,
+      data: [{ f: [-A, 0, 0], t: [A, 0, 0], c: [200, 90, 110] }, { f: [0, -A, 0], t: [0, A, 0], c: [200, 180, 70] },
+             { f: [0, 0, -Z / 2], t: [0, 0, Z / 2], c: [200, 200, 200] }],
+      getSourcePosition: d => d.f, getTargetPosition: d => d.t, getColor: d => d.c, getWidth: 1 }),
+    new deck.TextLayer({ id: 'labels', coordinateSystem: C,
+      data: [{ p: [A + 12, 0, 0], t: 'red' }, { p: [-A - 12, 0, 0], t: 'green' }, { p: [0, A + 12, 0], t: 'yellow' },
+             { p: [0, -A - 12, 0], t: 'blue' }, { p: [0, 0, Z / 2 + 12], t: 'light' }, { p: [0, 0, -Z / 2 - 12], t: 'dark' }],
+      getPosition: d => d.p, getText: d => d.t, getSize: 12, getColor: [154, 161, 168] }),
+    new deck.PointCloudLayer({ id: 'points-' + src, coordinateSystem: C,
+      data: state.data.cells.filter(c => c[src]), getPosition: pos,
+      getColor: c => c === state.selected ? [255, 255, 255] : hexToRgb(colourOf(c[src])),
+      pointSize: 5, pickable: true, material: false,
+      updateTriggers: { getPosition: state.mode, getColor: [state.mode, state.selected && state.selected.h3] },
+      onClick: info => select(info.object) }),
+  ];
+}
+
+function onMove(kind, viewState) {
+  vs[kind] = viewState;
+  applyViews();
+}
+
+function applyViews() {
+  const kind = state.view;
+  for (const p of panes) {
+    if (!p.source) continue;
+    if (kind === 'map' && p.mapDeck) p.mapDeck.setProps({ viewState: vs.map });
+    if (kind === 'space' && p.spaceDeck) p.spaceDeck.setProps({ viewState: vs.space });
+  }
+  const tilt = kind === 'map' ? vs.map.pitch : vs.space.rotationX;
+  let rot = kind === 'map' ? vs.map.bearing : vs.space.rotationOrbit;
+  rot = ((rot + 180) % 360 + 360) % 360 - 180;
+  const tiltEl = document.getElementById('tilt'), rotEl = document.getElementById('rot');
+  tiltEl.min = kind === 'map' ? 0 : -90; tiltEl.max = kind === 'map' ? 60 : 90;
+  tiltEl.value = tilt; rotEl.value = rot;
+  document.getElementById('tiltOut').textContent = Math.round(tilt) + '°';
+  document.getElementById('rotOut').textContent = Math.round(rot) + '°';
+}
+
+function render() {
+  const sources = state.source === 'both' ? ['street', 'sat'] : [state.source];
+  const controller = { dragMode: state.drag[state.view], touchRotate: true };
+  for (const b of document.getElementById('drag').children)
+    b.classList.toggle('on', b.dataset.v === state.drag[state.view]);
+  panes.forEach((p, i) => {
+    p.source = sources[i] || null;
+    p.el.style.display = p.source ? 'block' : 'none';
+    if (!p.source) return;
+    p.tag.textContent = NAMES[p.source];
+    p.tag.style.display = sources.length > 1 ? 'block' : 'none';
+    p.mapEl.style.display = state.view === 'map' ? 'block' : 'none';
+    p.spaceEl.style.display = state.view === 'space' ? 'block' : 'none';
+    if (state.view === 'map') {
+      if (!p.mapDeck) p.mapDeck = new deck.DeckGL({ container: p.mapEl, map: maplibregl,
+        mapStyle: 'https://basemaps.cartocdn.com/gl/dark-matter-nolabels-gl-style/style.json',
+        viewState: vs.map, onViewStateChange: e => onMove('map', e.viewState), layers: [] });
+      p.mapDeck.setProps({ controller, layers: mapLayers(p.source) });
+    } else {
+      if (!p.spaceDeck) p.spaceDeck = new deck.DeckGL({ container: p.spaceEl,
+        viewState: vs.space, onViewStateChange: e => onMove('space', e.viewState), layers: [] });
+      // The controller is set on the view itself so a change of drag mode
+      // takes effect immediately.
+      if (p.spaceDrag !== controller.dragMode) {
+        p.spaceDrag = controller.dragMode;
+        p.spaceDeck.setProps({ views: new deck.OrbitView({ orbitAxis: 'Z', controller }) });
+      }
+      p.spaceDeck.setProps({ layers: spaceLayers(p.source) });
+    }
+  });
+  document.getElementById('heightGroup').style.display = state.view === 'map' ? 'block' : 'none';
+  applyViews();
+}
+
+function sourceBlock(c, src) {
+  const s = c[src];
+  if (!s) return `<div class="src"><b>${NAMES[src]}</b><div class="note">No data for this cell.</div></div>`;
+  const count = src === 'street'
+    ? `${s.n} images${s.excluded ? ', ' + s.excluded + ' excluded' : ''}` : 'Sentinel-2 mosaic';
+  const links = (s.samples || []).map((id, i) =>
+    `<a href="https://www.mapillary.com/app/?pKey=${id}" target="_blank" rel="noopener">photo ${i + 1}</a>`).join('');
+  return `<div class="src">
+    <div class="avg"><div class="chip" style="background:${s.average}"></div>
+      <div><b>${NAMES[src]}</b> ${s.average}<br><small>Colourfulness ${s.chroma.toFixed(3)} · ${count}</small></div></div>
+    <div class="bar">${s.palette.map(p => `<div style="background:${p.hex};flex:${p.weight}"></div>`).join('')}</div>
+    <div class="hexes">${s.palette.map(p => `<span><i style="background:${p.hex}"></i>${p.hex} ${Math.round(p.weight * 100)}%</span>`).join('')}</div>
+    ${links ? `<div style="margin-top:6px">${links}</div>` : ''}</div>`;
+}
+
+function select(c) {
+  state.selected = c || null;
+  const el = document.getElementById('detail');
+  if (!c) { el.style.display = 'none'; render(); return; }
+  const [lat, lng] = h3.cellToLatLng(c.h3);
+  el.innerHTML = `<span class="close" onclick="select(null)">✕</span>
+    <h2>${lat.toFixed(4)}, ${lng.toFixed(4)}</h2>
+    ${sourceBlock(c, 'street')}${sourceBlock(c, 'sat')}
+    ${c.diff != null ? `<div class="note">Difference between the two averages: <b>${c.diff.toFixed(3)}</b>
+      (0 = identical; about 0.02 is just noticeable)</div>` : ''}`;
+  el.style.display = 'block';
+  render();
+}
+
+for (const id of ['view', 'source', 'mode', 'height', 'drag']) {
+  const seg = document.getElementById(id);
+  if (id !== 'drag') for (const b of seg.children) b.classList.toggle('on', b.dataset.v === state[id]);
+  seg.addEventListener('click', e => {
+    if (!e.target.dataset.v) return;
+    if (id === 'drag') state.drag[state.view] = e.target.dataset.v;
+    else state[id] = e.target.dataset.v;
+    for (const b of seg.children) b.classList.toggle('on', b === e.target);
+    render();
+  });
+}
+function fromSliders() {
+  const tilt = +document.getElementById('tilt').value, rot = +document.getElementById('rot').value;
+  if (state.view === 'map') vs.map = { ...vs.map, pitch: tilt, bearing: rot };
+  else vs.space = { ...vs.space, rotationX: tilt, rotationOrbit: rot };
+  applyViews();
+}
+document.getElementById('tilt').addEventListener('input', fromSliders);
+document.getElementById('rot').addEventListener('input', fromSliders);
+document.getElementById('reset').addEventListener('click', () => {
+  if (state.view === 'map') vs.map = { ...MAP_HOME }; else vs.space = { ...SPACE_HOME };
+  applyViews();
+});
+
+const region = params.get('region') || 'london';
+fetch(`data/${region}.json`).then(r => r.json()).then(data => {
+  state.data = data;
+  const nStreet = data.cells.filter(c => c.street).length;
+  document.getElementById('subtitle').textContent =
+    `${data.name} · ${nStreet.toLocaleString()} cells with street-level colour`;
+  const ex = Object.entries(data.excluded_images || {}).map(([k, v]) => `${v.toLocaleString()} ${k}`).join(', ');
+  document.getElementById('excluded').textContent = ex ? `Images left out: ${ex}.` : '';
+  document.getElementById('credit').innerHTML =
+    'Street imagery © <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> (CC BY-SA) · ' +
+    'Satellite: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH ' +
+    '(contains modified Copernicus Sentinel data 2017) · Basemap © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>, ' +
+    '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+  const [w, s, e, n] = data.bbox;
+  MAP_HOME = { longitude: (w + e) / 2, latitude: (s + n) / 2, zoom: 9.4,
+               pitch: +(params.get('pitch') || 45), bearing: +(params.get('bearing') || -10), maxPitch: 60 };
+  vs.map = { ...MAP_HOME };
+  render();
+}).catch(err => {
+  document.getElementById('subtitle').textContent = 'No data found for "' + region + '". Run the export step first.';
+  console.error(err);
+});
+</script>
+</body>
+</html>

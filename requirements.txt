@@ -1,0 +1,5 @@
+opencv-python
+numpy
+h3>=4
+requests
+mapbox-vector-tile
