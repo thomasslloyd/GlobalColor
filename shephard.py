@@ -1,14 +1,37 @@
 # Pulls in images from different sources
 # Thomas Lloyd
 
-import numpy as np
-import flickrapi
+import os
+import sys
 import urllib.request
+from pathlib import Path
 
-# make private
-api_key = '55d426a59efdae8b630aaa3afbac4000'
-api_secret = '72f4bde28a867f41'
+import flickrapi
+
 keyword1 = 'toulouse'
+
+
+def load_credentials():
+    """Read the Flickr key and secret from the environment or a local .env file.
+
+    The .env file sits next to this script and is ignored by git, so the
+    credentials never enter the repository. See .env.example for the format.
+    """
+    env_file = Path(__file__).resolve().parent / '.env'
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            name, value = line.split('=', 1)
+            os.environ.setdefault(name.strip(), value.strip().strip('"\''))
+
+    api_key = os.environ.get('FLICKR_API_KEY')
+    api_secret = os.environ.get('FLICKR_API_SECRET')
+    if not api_key or not api_secret:
+        sys.exit('Flickr credentials not found. Copy .env.example to .env and '
+                 'fill in FLICKR_API_KEY and FLICKR_API_SECRET.')
+    return api_key, api_secret
 
 
 def initialize(api_key, api_secret):
@@ -63,9 +86,11 @@ def saveimages(urls, keyword1):
 
 
 # main
-flickr = initialize(api_key, api_secret)
-# urls = fakeurls()
-urls = pullimages(flickr)
-saveimages(urls, keyword1)
-print('number of urls stored: ' + str(len(urls)))
-print(keyword1 + ' images downloaded.')
+if __name__ == '__main__':
+    api_key, api_secret = load_credentials()
+    flickr = initialize(api_key, api_secret)
+    # urls = fakeurls()
+    urls = pullimages(flickr)
+    saveimages(urls, keyword1)
+    print('number of urls stored: ' + str(len(urls)))
+    print(keyword1 + ' images downloaded.')
